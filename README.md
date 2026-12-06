@@ -76,7 +76,7 @@ Do not install global npm packages with `sudo`. If npm reports a permissions err
 ### 2. Build and validate the app
 
 ```bash
-git clone https://github.com/theycallmeblade/DeepCodeBridge.git
+git clone https://github.com/liamwalker2236/DeepCodeBridge.git
 cd DeepCodeBridge
 swift build
 swift test
