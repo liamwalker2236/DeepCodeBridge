@@ -8,7 +8,7 @@ It is a protocol bridge, not a model: the app translates OpenAI Chat Completions
 
 ![DeepCodeBridge dashboard showing the running loopback bridge, detected DeepAI session, and model routing presets](assets/dashboard.png)
 
-**New install?** Start with the [step-by-step installation and setup guide](#install-and-set-up). It covers prerequisites, building the app, credentials, CLIs, MCP, skills, safety hooks, and game-engine setup.
+**New install?** Start with the [step-by-step build and setup guide](#build-install-and-set-up-from-source). It covers prerequisites, building the app yourself, credentials, CLIs, MCP, skills, safety hooks, and game-engine setup.
 
 ## Highlights
 
@@ -36,9 +36,11 @@ It is a protocol bridge, not a model: the app translates OpenAI Chat Completions
 
 The checked-in app was built on macOS with Swift 6.4 and Xcode 27. The package itself declares `.macOS(.v15)`.
 
-## Install and set up
+## Build, install, and set up from source
 
-DeepCodeBridge currently installs by building a self-contained `.app` from source on the Mac that will run it. A notarized download is not published yet. The build is ad-hoc signed, runs only on your user account, and keeps all configuration in your home folder. Every client configuration is backed up before DeepCodeBridge changes it.
+> **No prebuilt `.app`, DMG, package, or release archive is distributed.** This is deliberate: you can read the networking, credential, and hook code before running it. Build the app locally with the steps below instead of trusting an unofficial binary from a mirror.
+
+The self-contained `.app` is assembled on the Mac that will run it. The build is ad-hoc signed, runs only on your user account, and keeps all configuration in your home folder. Every client configuration is backed up before DeepCodeBridge changes it.
 
 ### 1. Check the prerequisites
 
@@ -89,9 +91,9 @@ The app is not a plain command-line executable. Use the assembled bundle so noti
 
 Tests cover JSON/SSE handling, translation, routing, stall detection, smart tool-catalog compaction, a real stdio MCP handshake and `tools/list` inventory, registry command/trust mapping, credential masking and onboarding states, generated shell and OpenCode before/after safety hooks, OpenCode 2 `cli.json` handling, project context generation, Git checkpoint rollback, config writers, backups, engine detection, project-file patches, terminal quoting, and settings persistence.
 
-### 3. Install the app
+### 3. Install the bundle you just built
 
-Quit an older copy, copy the bundle into Applications, and launch it:
+Quit an older copy, copy the locally built bundle into Applications, and launch it:
 
 ```bash
 pkill -x DeepCodeBridge 2>/dev/null || true
@@ -101,7 +103,7 @@ open /Applications/DeepCodeBridge.app
 
 You can also drag `DeepCodeBridge.app` into **Applications** in Finder. If macOS refuses the copy because of folder permissions, use an administrator account or copy it through Finder rather than running the app with elevated privileges.
 
-Because the bundle is built locally, it is not quarantined. If you later transfer a zipped copy from another Mac, macOS may show a Gatekeeper warning. In that case, open **System Settings → Privacy & Security**, confirm the app came from a source you trust, and choose **Open Anyway**. Do not disable Gatekeeper globally.
+Because the bundle is assembled locally, it is not quarantined and should launch without a Gatekeeper prompt. Keep the source checkout so you can rebuild the bundle after future changes; do not replace it with an app downloaded from an unofficial source.
 
 ### 4. First launch and permissions
 
