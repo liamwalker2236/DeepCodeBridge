@@ -1,0 +1,57 @@
+# macOS
+.DS_Store
+._*
+.Spotlight-V100
+.Trashes
+
+# Swift Package Manager / Xcode
+.build/
+.swiftpm/
+DerivedData/
+build/
+dist/
+xcuserdata/
+*.xcuserstate
+*.xcresult
+*.xctest
+
+# Assembled app bundle and archives
+DeepCodeBridge.app/
+*.app/
+*.dmg
+*.zip
+*.pkg
+*.xcarchive
+
+# Local credentials, environment, and backups
+.env
+.env.*
+!.env.example
+*.bak
+*.backup
+*.orig
+*.rej
+secrets.json
+secrets.plist
+credentials.json
+auth.json
+*.pem
+*.key
+*.p12
+*.pfx
+*.mobileprovision
+*.provisionprofile
+
+# Logs and transient files
+*.log
+*.tmp
+*.pid
+*.sock
+coverage/
+
+
+# Local editor settings
+.vscode/
+.idea/
+*.swp
+*.swo
