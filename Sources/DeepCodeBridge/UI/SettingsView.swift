@@ -734,11 +734,11 @@ public struct SettingsView: View {
         let statuses = [hooks.claude, hooks.opencode]
         return settingsCard(
             "Command firewall",
-            subtitle: "Blocks destructive shell commands before Claude Code or OpenCode can run them. Configs are merged, never replaced."
+            subtitle: "Blocks destructive shell commands before Claude Code or OpenCode can run them, then audits completed Bash commands. Configs are merged, never replaced."
         ) {
             settingToggle(
-                "Claude Code PreToolUse firewall",
-                subtitle: "Adds a verified hook to ~/.claude/settings.json.",
+                "Claude Code firewall + audit",
+                subtitle: "Adds verified PreToolUse and PostToolUse hooks to ~/.claude/settings.json.",
                 isOn: $settings.claudeCommandFirewall
             )
             .onChange(of: app.settings.claudeCommandFirewall) { _, _ in
@@ -751,8 +751,8 @@ public struct SettingsView: View {
             }
             DividerLine()
             settingToggle(
-                "OpenCode tool.execute.before firewall",
-                subtitle: "Adds a global plugin under ~/.config/opencode/plugins/.",
+                "OpenCode before/after hooks",
+                subtitle: "Adds a global plugin under ~/.config/opencode/plugins/ for blocking and auditing.",
                 isOn: $settings.opencodeCommandFirewall
             )
             .onChange(of: app.settings.opencodeCommandFirewall) { _, _ in
@@ -790,6 +790,14 @@ public struct SettingsView: View {
                             .lineLimit(1)
                             .truncationMode(.middle)
                             .textSelection(.enabled)
+                        if status.target == .claude {
+                            Text("Audit log: \(HooksConfigurator.claudeAuditLogPath)")
+                                .monoText(8.5)
+                                .foregroundStyle(Theme.textTertiary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                                .textSelection(.enabled)
+                        }
                     }
                     Spacer(minLength: 4)
                 }
@@ -807,7 +815,7 @@ public struct SettingsView: View {
             }
 
             HStack {
-                Text("Firewall blocks root deletion, hard resets, force-push, disk formatting, and raw device writes. It is a guardrail, not a sandbox.")
+                Text("Firewall blocks root deletion, hard resets, force-push, disk formatting, and raw device writes. PostToolUse records Bash commands, never tool output. It is a guardrail, not a sandbox.")
                     .font(.system(size: 9.5))
                     .foregroundStyle(Theme.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)

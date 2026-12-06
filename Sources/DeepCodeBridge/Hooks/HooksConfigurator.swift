@@ -59,6 +59,16 @@ public final class HooksConfigurator {
             .appendingPathComponent(".claude/hooks/deepcodebridge-firewall.sh").path
     }
 
+    public static var claudeAuditScriptPath: String {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".claude/hooks/deepcodebridge-audit.sh").path
+    }
+
+    public static var claudeAuditLogPath: String {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".claude/hooks/deepcodebridge-audit.log").path
+    }
+
     public static var opencodePluginPath: String {
         let home = FileManager.default.homeDirectoryForCurrentUser
         let base = ProcessInfo.processInfo.environment["XDG_CONFIG_HOME"]
@@ -103,7 +113,7 @@ public final class HooksConfigurator {
         }
 
         if lastError == nil {
-            lastMessage = "Command firewall installed and syntax-verified."
+            lastMessage = "Command firewall and post-tool audit installed and verified."
         }
     }
 
@@ -121,9 +131,12 @@ public final class HooksConfigurator {
 
     private func installClaude() throws {
         let script = URL(fileURLWithPath: Self.claudeScriptPath)
+        let auditScript = URL(fileURLWithPath: Self.claudeAuditScriptPath)
         try fileManager.createDirectory(at: script.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data(Self.claudeScript.utf8).write(to: script, options: [.atomic])
         try fileManager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        try Data(Self.claudeAuditScript.utf8).write(to: auditScript, options: [.atomic])
+        try fileManager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: auditScript.path)
 
         let settingsURL = URL(fileURLWithPath: Self.claudeSettingsPath)
         try fileManager.createDirectory(at: settingsURL.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -138,23 +151,28 @@ public final class HooksConfigurator {
             }
         }
         var hooks = root["hooks"] as? [String: Any] ?? [:]
-        var preToolUse = hooks["PreToolUse"] as? [[String: Any]] ?? []
-        let command = "'\(Self.claudeScriptPath)'"
-        let alreadyPresent = preToolUse.contains { entry in
-            (entry["hooks"] as? [[String: Any]])?.contains {
-                ($0["command"] as? String)?.contains("deepcodebridge-firewall.sh") == true
-            } == true
+        let registrations: [(event: String, script: String, marker: String)] = [
+            ("PreToolUse", Self.claudeScriptPath, "deepcodebridge-firewall.sh"),
+            ("PostToolUse", Self.claudeAuditScriptPath, "deepcodebridge-audit.sh")
+        ]
+        for registration in registrations {
+            var entries = hooks[registration.event] as? [[String: Any]] ?? []
+            let alreadyPresent = entries.contains { entry in
+                (entry["hooks"] as? [[String: Any]])?.contains {
+                    ($0["command"] as? String)?.contains(registration.marker) == true
+                } == true
+            }
+            if !alreadyPresent {
+                entries.append([
+                    "matcher": "Bash",
+                    "hooks": [[
+                        "type": "command",
+                        "command": "'\(registration.script)'"
+                    ]]
+                ])
+            }
+            hooks[registration.event] = entries
         }
-        if !alreadyPresent {
-            preToolUse.append([
-                "matcher": "Bash",
-                "hooks": [[
-                    "type": "command",
-                    "command": command
-                ]]
-            ])
-        }
-        hooks["PreToolUse"] = preToolUse
         root["hooks"] = hooks
         let data = try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
         try data.write(to: settingsURL, options: [.atomic])
@@ -163,14 +181,16 @@ public final class HooksConfigurator {
     private func verifyClaude() async -> FirewallHookStatus {
         var status = staticStatus(target: .claude, settingsPath: Self.claudeSettingsPath, scriptPath: Self.claudeScriptPath)
         guard status.installed else {
-            status.detail = "Hook script or settings entry is missing."
+            status.detail = "Firewall, audit script, or settings entries are missing."
             return status
         }
-        let syntax = await runner.runShell("/bin/sh -n '\(Self.claudeScriptPath)'", timeout: 10)
-        guard syntax.succeeded else {
-            status.detail = "Shell syntax check failed: \(syntax.combinedOutput)"
-            lastError = status.detail
-            return status
+        for script in [Self.claudeScriptPath, Self.claudeAuditScriptPath] {
+            let syntax = await runner.runShell("/bin/sh -n '\(script)'", timeout: 10)
+            guard syntax.succeeded else {
+                status.detail = "Shell syntax check failed for \(script): \(syntax.combinedOutput)"
+                lastError = status.detail
+                return status
+            }
         }
         let benign = await runHook(command: "git status --short")
         guard benign == 0 else {
@@ -184,21 +204,52 @@ public final class HooksConfigurator {
             lastError = status.detail
             return status
         }
+
+        let auditFile = fileManager.temporaryDirectory
+            .appendingPathComponent("dcb-audit-\(UUID().uuidString).log")
+        defer { try? fileManager.removeItem(at: auditFile) }
+        let audited = await runAuditHook(command: "git status --short", auditPath: auditFile.path)
+        guard audited == 0 else {
+            status.detail = "The PostToolUse audit hook failed (exit \(audited))."
+            lastError = status.detail
+            return status
+        }
+        guard let log = try? String(contentsOf: auditFile, encoding: .utf8),
+              log.contains("git status --short") else {
+            status.detail = "The PostToolUse audit hook ran but did not record the command."
+            lastError = status.detail
+            return status
+        }
+
         status.verified = true
-        status.detail = "PreToolUse hook verified: benign commands pass, destructive root deletion is blocked."
+        status.detail = "PreToolUse firewall and PostToolUse audit verified: benign commands pass, destructive deletion is blocked, and commands are recorded."
         return status
     }
 
     private func runHook(command: String) async -> Int32 {
-        let escaped = command.replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
-        let json = "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"\(escaped)\"}}"
-        let payload = json.replacingOccurrences(of: "'", with: "'\\''")
         let result = await runner.runShell(
-            "printf '%s' '\(payload)' | /bin/sh '\(Self.claudeScriptPath)'",
+            "printf '%s' '\(Self.hookPayload(command: command))' | /bin/sh '\(Self.claudeScriptPath)'",
             timeout: 15
         )
         return result.status
+    }
+
+    private func runAuditHook(command: String, auditPath: String) async -> Int32 {
+        let payload = Self.hookPayload(command: command, includeResponse: true)
+        let quotedPath = auditPath.replacingOccurrences(of: "'", with: "'\\''")
+        let result = await runner.runShell(
+            "printf '%s' '\(payload)' | DEEPCODEBRIDGE_AUDIT_FILE='\(quotedPath)' /bin/sh '\(Self.claudeAuditScriptPath)'",
+            timeout: 15
+        )
+        return result.status
+    }
+
+    nonisolated private static func hookPayload(command: String, includeResponse: Bool = false) -> String {
+        let escaped = command.replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+        let base = "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"\(escaped)\"}"
+        let json = includeResponse ? base + ",\"tool_response\":{\"ok\":true}}" : base + "}"
+        return json.replacingOccurrences(of: "'", with: "'\\''")
     }
 
     private func installOpenCode() throws {
@@ -220,12 +271,12 @@ public final class HooksConfigurator {
         }
         let url = URL(fileURLWithPath: Self.opencodePluginPath).absoluteString
         let check = await runner.runShell(
-            "node --input-type=module -e 'import(\"\(url)\").then(m => process.exit(typeof m.DeepCodeBridgeFirewall === \"function\" ? 0 : 3)).catch(e => { console.error(e.message); process.exit(4) })'",
+            "node --input-type=module -e 'import(\"\(url)\").then(async m => { const h = await m.DeepCodeBridgeFirewall(); process.exit(typeof h[\"tool.execute.before\"] === \"function\" && typeof h[\"tool.execute.after\"] === \"function\" ? 0 : 3) }).catch(e => { console.error(e.message); process.exit(4) })'",
             timeout: 20
         )
         if check.succeeded {
             status.verified = true
-            status.detail = "Plugin imported successfully and exports the tool.execute.before firewall."
+            status.detail = "Plugin imported successfully and exports both before/after hook handlers."
         } else {
             status.detail = "Plugin import verification failed: \(check.combinedOutput)"
             lastError = status.detail
@@ -238,19 +289,26 @@ public final class HooksConfigurator {
         var installed = false
         var detail = "Not installed."
         if target == .claude {
-            if scriptExists,
+            let auditExists = fileManager.fileExists(atPath: Self.claudeAuditScriptPath)
+            if scriptExists, auditExists,
                let data = try? Data(contentsOf: URL(fileURLWithPath: settingsPath)),
                let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let hooks = root["hooks"] as? [String: Any],
-               let pre = hooks["PreToolUse"] as? [[String: Any]] {
-                installed = pre.contains { entry in
-                    (entry["hooks"] as? [[String: Any]])?.contains {
-                        ($0["command"] as? String)?.contains("deepcodebridge-firewall.sh") == true
-                    } == true
+               let hooks = root["hooks"] as? [String: Any] {
+                func contains(_ event: String, marker: String) -> Bool {
+                    guard let entries = hooks[event] as? [[String: Any]] else { return false }
+                    return entries.contains { entry in
+                        (entry["hooks"] as? [[String: Any]])?.contains {
+                            ($0["command"] as? String)?.contains(marker) == true
+                        } == true
+                    }
                 }
-                detail = installed ? "Installed. Run Verify to exercise the hook." : "Script exists but settings.json has no firewall entry."
+                installed = contains("PreToolUse", marker: "deepcodebridge-firewall.sh")
+                    && contains("PostToolUse", marker: "deepcodebridge-audit.sh")
+                detail = installed
+                    ? "Installed. Run Verify to exercise both hooks."
+                    : "Scripts exist but settings.json is missing the PreToolUse or PostToolUse entry."
             } else if scriptExists {
-                detail = "Script exists but settings.json is missing or invalid."
+                detail = "Firewall or audit script exists but settings.json is missing or invalid."
             }
         } else {
             installed = scriptExists
@@ -302,7 +360,34 @@ public final class HooksConfigurator {
     exit 0
     """#;
 
+    nonisolated static let claudeAuditScript = #"""
+    #!/bin/sh
+    # DeepCodeBridge PostToolUse audit for Claude Code.
+    # Records executed Bash commands, never tool output, with user-only permissions.
+    payload=$(cat)
+    compact=$(printf '%s' "$payload" | tr -d '\n\r\t')
+
+    case "$compact" in
+      *'"tool_name":"Bash"'*) ;;
+      *) exit 0 ;;
+    esac
+
+    command=$(printf '%s' "$payload" | /usr/bin/plutil -extract tool_input.command raw -o - -- - 2>/dev/null) || exit 0
+    [ -n "$command" ] || exit 0
+    command=$(printf '%s' "$command" | tr '\n\r\t' '   ')
+
+    audit_file="${DEEPCODEBRIDGE_AUDIT_FILE:-$HOME/.claude/hooks/deepcodebridge-audit.log}"
+    mkdir -p "$(dirname "$audit_file")" 2>/dev/null || exit 0
+    umask 077
+    printf '%s\t%s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$command" >> "$audit_file" 2>/dev/null || exit 0
+    exit 0
+    """#;
+
     nonisolated static let opencodePlugin = #"""
+    import { appendFile, mkdir } from "node:fs/promises";
+    import { homedir } from "node:os";
+    import { dirname, join } from "node:path";
+
     const destructive = [
       /(^|[^a-zA-Z0-9_])\s*(sudo\s+)?rm\s+-[a-z]*([rR][a-z]*[fF]|[fF][a-z]*[rR])[a-z]*\s+(\/|~|\$HOME)(\s|["']|$)/,
       /git\s+reset\s+--hard/,
@@ -331,6 +416,21 @@ public final class HooksConfigurator {
         const reason = blockedReason(command)
         if (reason) {
           throw new Error("DeepCodeBridge firewall blocked this command (" + reason + "). Run it deliberately in Terminal if you accept the risk.")
+        }
+      },
+      "tool.execute.after": async (input, output) => {
+        const tool = String(input?.tool ?? "").toLowerCase()
+        if (tool !== "bash" && tool !== "shell") return
+        const command = output?.args?.command
+        if (typeof command !== "string") return
+        const auditFile = process.env.DEEPCODEBRIDGE_AUDIT_FILE
+          || join(homedir(), ".config", "opencode", "deepcodebridge-audit.log")
+        const line = new Date().toISOString() + "\t" + command.replace(/[\r\n\t]+/g, " ") + "\n"
+        try {
+          await mkdir(dirname(auditFile), { recursive: true })
+          await appendFile(auditFile, line, { mode: 0o600 })
+        } catch {
+          // Auditing must never block a completed tool call.
         }
       }
     })

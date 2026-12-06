@@ -70,40 +70,40 @@ public actor SmartPayloadCompactor {
 
         let source = Self.serialize(cold)
         let chunks = Self.chunk(source, maximumCharacters: maximumChunkCharacters)
-        var summaries: [String] = []
         var usedModel: String?
         var usedFallback = false
+        var mergedSummary = ""
 
         do {
-            for chunk in chunks {
-                let summary = try await summarize(
-                    chunk,
-                    title: chunks.count == 1 ? "Complete older conversation" : "Older conversation segment",
-                    configuration: configuration,
-                    upstream: upstream
-                )
-                summaries.append(summary)
-                usedModel = configuration.summaryModel
-            }
-            if summaries.count > 1 {
-                let combined = summaries.enumerated().map { "--- Segment \($0.offset + 1) ---\n\($0.element)" }.joined(separator: "\n\n")
-                guard combined.count < 70_000 else {
-                    throw CompactionError.tooLargerAfterMerge
-                }
-                let merged = try await summarize(
-                    combined,
-                    title: "Merge the technical summaries without losing detail",
-                    configuration: configuration,
-                    upstream: upstream
-                )
-                summaries = [merged]
-            }
+            mergedSummary = try await summarizeSegments(
+                chunks,
+                configuration: configuration,
+                upstream: upstream,
+                model: configuration.summaryModel
+            )
+            usedModel = configuration.summaryModel
         } catch {
-            usedFallback = true
-            summaries = [Self.extractiveSummary(cold, error: error)]
+            // A summarizer can refuse a request or return an empty completion.
+            // Try the other unmetered model before falling back to deterministic
+            // critical-line extraction; truncation is never the first response.
+            let fallbackModel = "openai/gpt-6-luna"
+            if configuration.summaryModel != fallbackModel,
+               let fallback = try? await summarizeSegments(
+                   chunks,
+                   configuration: configuration,
+                   upstream: upstream,
+                   model: fallbackModel
+               ),
+               !fallback.isEmpty {
+                mergedSummary = fallback
+                usedModel = fallbackModel
+            } else {
+                usedFallback = true
+                mergedSummary = Self.extractiveSummary(cold, error: error)
+            }
         }
 
-        var mergedSummary = summaries.first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        mergedSummary = mergedSummary.trimmingCharacters(in: .whitespacesAndNewlines)
         if mergedSummary.isEmpty {
             usedFallback = true
             mergedSummary = Self.extractiveSummary(cold, error: CompactionError.emptySummary)
@@ -189,11 +189,45 @@ public actor SmartPayloadCompactor {
 
     // MARK: - Summarization
 
+    private func summarizeSegments(
+        _ chunks: [String],
+        configuration: ProxyConfiguration,
+        upstream: UpstreamClient,
+        model: String
+    ) async throws -> String {
+        var summaries: [String] = []
+        for chunk in chunks {
+            let summary = try await summarize(
+                chunk,
+                title: chunks.count == 1 ? "Complete older conversation" : "Older conversation segment",
+                configuration: configuration,
+                upstream: upstream,
+                model: model
+            )
+            summaries.append(summary)
+        }
+        if summaries.count > 1 {
+            let combined = summaries.enumerated()
+                .map { "--- Segment \($0.offset + 1) ---\n\($0.element)" }
+                .joined(separator: "\n\n")
+            guard combined.count < 70_000 else { throw CompactionError.tooLargerAfterMerge }
+            return try await summarize(
+                combined,
+                title: "Merge the technical summaries without losing detail",
+                configuration: configuration,
+                upstream: upstream,
+                model: model
+            )
+        }
+        return summaries.first ?? ""
+    }
+
     private func summarize(
         _ text: String,
         title: String,
         configuration: ProxyConfiguration,
-        upstream: UpstreamClient
+        upstream: UpstreamClient,
+        model: String
     ) async throws -> String {
         let system = """
         You are DeepCodeBridge's intelligence-preserving context compactor. Your summary replaces older raw tool output, so omissions cause coding mistakes.
@@ -205,7 +239,7 @@ public actor SmartPayloadCompactor {
         - Include a compact ordered timeline of what happened. Never mention the summarization process.
         """
         let body: [String: JSONValue] = [
-            "model": .string(configuration.summaryModel),
+            "model": .string(model),
             "messages": .array([
                 .object(["role": .string("system"), "content": .string(system)]),
                 .object(["role": .string("user"), "content": .string("\(title):\n\n\(text)")])

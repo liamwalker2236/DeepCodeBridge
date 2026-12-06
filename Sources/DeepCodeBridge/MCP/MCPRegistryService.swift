@@ -295,9 +295,12 @@ private struct RegistryHeader: Decodable {
     let isSecret: Bool?
 }
 
-// MARK: - Client
+// MARK: - Service
 
-public actor MCPRegistryClient {
+/// Talks to the Official MCP Registry, derives capability/trust metadata, and
+/// enriches servers with a one-hour GitHub reputation cache. The store below
+/// consumes this actor; the legacy name remains as a source-compatible alias.
+public actor MCPRegistryService {
     public static let endpoint = URL(string: "https://registry.modelcontextprotocol.io/v0/servers")!
     private var githubCache: [String: CachedGitHub]
     private let defaults: UserDefaults
@@ -523,6 +526,8 @@ public actor MCPRegistryClient {
     }
 }
 
+public typealias MCPRegistryClient = MCPRegistryService
+
 public enum RegistryError: Error, LocalizedError, Sendable {
     case http(Int)
 
@@ -550,11 +555,11 @@ public final class MCPRegistryStore {
     public var error: String?
     public private(set) var lastQuery = ""
 
-    private let client: MCPRegistryClient
+    private let client: MCPRegistryService
     private var nextCursor: String?
     private var generation = 0
 
-    public init(client: MCPRegistryClient = MCPRegistryClient()) {
+    public init(client: MCPRegistryService = MCPRegistryService()) {
         self.client = client
     }
 
@@ -642,7 +647,7 @@ public final class MCPRegistryStore {
 
     private func addGitHubTask(
         _ entry: MCPRegistryEntry,
-        client: MCPRegistryClient,
+        client: MCPRegistryService,
         group: inout TaskGroup<(String, MCPGitHubTrust?, MCPTrustBadge, Int)>
     ) {
         group.addTask {

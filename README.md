@@ -18,7 +18,7 @@ It is a protocol bridge, not a model: the app translates OpenAI Chat Completions
 - **Embedded Studio** — a real SwiftTerm PTY next to the proxy budget, token estimator, model switcher, engine status, and reversible Git checkpoints.
 - **Trusted MCP discovery** — search the Official MCP Registry, enrich results with cached GitHub trust signals, inspect the exact launch command, and dry-run `tools/list` before installing into Claude Code, OpenCode, or Codex.
 - **Agent skills** — install four curated, reviewable `SKILL.md` workflows into Claude Code and OpenCode, or create a project-specific skill from inside the app.
-- **Command firewall** — generate and verify a Claude Code `PreToolUse` hook plus an OpenCode plugin that block destructive shell commands before the agent runs them.
+- **Command firewall** — generate and verify Claude Code `PreToolUse`/`PostToolUse` hooks and an OpenCode plugin with `tool.execute.before`/`after` handlers. Destructive commands are blocked and completed Bash commands are audited.
 - **OpenCode 2 runtime** — inspect the v2 `cli.json`, start or restart the background daemon, and see native Code Mode status without rewriting unrelated settings.
 - **Local by design** — Network.framework listener bound only to loopback, no CORS, credentials read from the local DeepAI session or the macOS Keychain. Onboarding uses masked keys and an IOKit hardware fingerprint, never a raw token or hardware UUID.
 - **Native SwiftUI** — `@Observable` app state, a `MenuBarExtra`, a dark matte dashboard, live traffic inspector, and payload gauge.
@@ -44,7 +44,7 @@ open DeepCodeBridge.app
 
 `Scripts/build-app.sh` creates a release binary, assembles `DeepCodeBridge.app`, copies `Resources/Info.plist` and the app icon, and ad-hoc signs the bundle. The app can also be run directly from Xcode.
 
-Tests cover JSON/SSE handling, translation, routing, stall detection, smart tool-catalog compaction, a real stdio MCP handshake and `tools/list` inventory, registry command/trust mapping, credential masking and onboarding states, generated shell and OpenCode firewalls, OpenCode 2 `cli.json` handling, project context generation, Git checkpoint rollback, config writers, backups, engine detection, project-file patches, terminal quoting, and settings persistence.
+Tests cover JSON/SSE handling, translation, routing, stall detection, smart tool-catalog compaction, a real stdio MCP handshake and `tools/list` inventory, registry command/trust mapping, credential masking and onboarding states, generated shell and OpenCode before/after safety hooks, OpenCode 2 `cli.json` handling, project context generation, Git checkpoint rollback, config writers, backups, engine detection, project-file patches, terminal quoting, and settings persistence.
 
 ## First launch
 
@@ -267,14 +267,14 @@ Every card shows which targets already contain the skill, offers a full-text pre
 
 ## Command firewall
 
-**Settings → Command firewall** installs two independent guards:
+**Settings → Command firewall** installs a guard and an audit trail for each agent:
 
-- **Claude Code** — a `PreToolUse` hook in `~/.claude/settings.json` backed by `~/.claude/hooks/deepcodebridge-firewall.sh`. A blocked command exits with code 2 and prints the reason to stderr; benign commands exit 0.
-- **OpenCode** — a plugin at `~/.config/opencode/plugins/deepcodebridge-firewall.js` that throws from `tool.execute.before` before a destructive Bash command runs.
+- **Claude Code** — a `PreToolUse` hook blocks destructive Bash commands before they run, and a `PostToolUse` hook records completed Bash commands to `~/.claude/hooks/deepcodebridge-audit.log` with user-only permissions. Both hooks live under `hooks` in `~/.claude/settings.json`; a blocked command exits with code 2 and prints the reason to stderr.
+- **OpenCode** — a plugin at `~/.config/opencode/plugins/deepcodebridge-firewall.js` throws from `tool.execute.before` for destructive commands and appends completed commands from `tool.execute.after` to `~/.config/opencode/deepcodebridge-audit.log`.
 
-The generated guards block root/home recursive deletion, `git reset --hard`, `git clean -fdx`, force pushes, disk formatting, raw device writes, recursive `chmod 777 /`, shutdown/reboot, and fork bombs. They intentionally do not block ordinary deletes such as `rm -rf ./build`.
+The generated guards block root/home recursive deletion, `git reset --hard`, `git clean -fdx`, force pushes, disk formatting, raw device writes, recursive `chmod 777 /`, shutdown/reboot, and fork bombs. They intentionally do not block ordinary deletes such as `rm -rf ./build`. The audit hooks record commands only, never tool output, and never block a completed tool call.
 
-**Install & Verify** checks the shell with `sh -n`, runs a benign command (expects 0), runs a destructive command (expects 2), and imports the OpenCode plugin with Node to confirm its export. These hooks are a safety net, not a sandbox: they do not stop file writes, network calls, or commands outside the matched patterns. Review the generated files before relying on them.
+**Install & Verify** checks both shells with `sh -n`, runs a benign command (expects 0), runs a destructive command (expects 2), executes the audit hook against a temporary log, and imports the OpenCode plugin with Node to confirm both handlers. These hooks are a safety net, not a sandbox: they do not stop file writes, network calls, or commands outside the matched patterns. Review the generated files before relying on them.
 
 ## Architecture
 
@@ -302,10 +302,10 @@ Key source areas:
 - `Sources/DeepCodeBridge/Translators` — protocol translation, model routing, sanitization, payload guard
 - `Sources/DeepCodeBridge/Upstream` — credentials, machine identity, DeepAI client, health
 - `Sources/DeepCodeBridge/CLIManager` — detection, installers, config writers, verification, OpenCode 2 runtime
-- `Sources/DeepCodeBridge/MCP` — catalog, registry client, trust scorer, probe, secrets, merge writers
+- `Sources/DeepCodeBridge/MCP` — catalog, `MCPRegistryService`, trust scorer, probe, secrets, merge writers
 - `Sources/DeepCodeBridge/Engines` — detection, editor setup, project context generation, terminal launch
 - `Sources/DeepCodeBridge/Skills` — curated workflow catalog and dual-target installer
-- `Sources/DeepCodeBridge/Hooks` — Claude/OpenCode command firewall generation and verification
+- `Sources/DeepCodeBridge/Hooks` — Claude/OpenCode command firewall, post-tool audit generation, and verification
 - `Sources/DeepCodeBridge/Git` — worktree checkpoints and reversible rollback
 - `Sources/DeepCodeBridge/UI` — dashboard, Studio, menus, inspector, settings, engine views
 
