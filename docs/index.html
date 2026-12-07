@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DeepCodeBridge — one local API for DeepAI Code</title>
+  <meta name="description" content="Native macOS menu-bar app that puts one local OpenAI/Anthropic-compatible API in front of DeepAI Code and wires it into Claude Code, OpenCode, Codex CLI, Aider, and MCP.">
+  <link rel="canonical" href="https://liamwalker2236.github.io/DeepCodeBridge/">
+  <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="DeepCodeBridge — one local API for DeepAI Code">
+  <meta property="og:description" content="Route Claude Code, OpenCode, Codex CLI, Aider, and MCP through one loopback OpenAI/Anthropic-compatible bridge. Built from source.">
+  <meta property="og:url" content="https://liamwalker2236.github.io/DeepCodeBridge/">
+  <meta property="og:image" content="https://liamwalker2236.github.io/DeepCodeBridge/assets/dashboard.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <style>
+    :root {
+      --bg: #09090b;
+      --panel: #101013;
+      --panel-2: #151518;
+      --border: #26262b;
+      --text: #f4f4f5;
+      --muted: #a1a1aa;
+      --faint: #71717a;
+      --accent: #f4f4f5;
+      --positive: #4ade80;
+      --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html { -webkit-text-size-adjust: 100%; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: inherit; }
+    .wrap { max-width: 940px; margin: 0 auto; padding: 0 24px; overflow-x: clip; }
+    header { padding: 28px 0; border-bottom: 1px solid var(--border); }
+    .nav { display: flex; align-items: center; gap: 12px; }
+    .nav img { width: 28px; height: 28px; }
+    .nav strong { font-size: 15px; letter-spacing: -0.01em; }
+    .nav .links { margin-left: auto; display: flex; gap: 18px; font-size: 13px; }
+    .nav .links a { color: var(--muted); text-decoration: none; }
+    .nav .links a:hover { color: var(--text); }
+    .hero { padding: 72px 0 40px; }
+    .eyebrow {
+      font-family: var(--mono); font-size: 11px; letter-spacing: 0.14em;
+      text-transform: uppercase; color: var(--faint); margin: 0 0 14px;
+    }
+    h1 { font-size: clamp(32px, 5.2vw, 52px); line-height: 1.08; letter-spacing: -0.03em; margin: 0 0 20px; font-weight: 650; }
+    .lede { font-size: clamp(16px, 2vw, 18.5px); color: var(--muted); max-width: 640px; margin: 0 0 32px; }
+    .cta { display: flex; flex-wrap: wrap; gap: 12px; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 11px 18px; border-radius: 10px; font-size: 14px; font-weight: 560;
+      text-decoration: none; border: 1px solid transparent; transition: transform .12s ease, background .12s ease;
+    }
+    .btn:hover { transform: translateY(-1px); }
+    .btn-primary { background: var(--accent); color: #09090b; }
+    .btn-secondary { background: var(--panel-2); color: var(--text); border-color: var(--border); }
+    .notice {
+      margin: 36px 0 0; padding: 14px 16px; border-radius: 10px;
+      background: var(--panel); border: 1px solid var(--border); color: var(--muted); font-size: 13.5px;
+    }
+    .notice strong { color: var(--text); font-weight: 600; }
+    figure { margin: 44px 0 0; }
+    figure img {
+      width: 100%; height: auto; display: block; border-radius: 12px;
+      border: 1px solid var(--border); box-shadow: 0 24px 60px -30px rgba(0,0,0,.9);
+    }
+    figcaption { margin-top: 10px; font-size: 12px; color: var(--faint); text-align: center; }
+    section { padding: 56px 0; border-top: 1px solid var(--border); }
+    h2 { font-size: 13px; font-family: var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--faint); font-weight: 500; margin: 0 0 22px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; }
+    .card h3 { margin: 0 0 8px; font-size: 14.5px; font-weight: 600; letter-spacing: -0.01em; }
+    .card p { margin: 0; font-size: 13.5px; color: var(--muted); }
+    ol.steps { list-style: none; counter-reset: step; padding: 0; margin: 0; }
+    ol.steps > li { counter-increment: step; position: relative; padding: 0 0 24px 46px; }
+    ol.steps > li::before {
+      content: counter(step); position: absolute; left: 0; top: -1px;
+      width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center;
+      background: var(--panel-2); border: 1px solid var(--border);
+      font-family: var(--mono); font-size: 11.5px; color: var(--muted);
+    }
+    ol.steps h3 { margin: 0 0 6px; font-size: 15px; font-weight: 600; }
+    ol.steps p { margin: 0 0 10px; font-size: 13.5px; color: var(--muted); }
+    ol.steps li:last-child { padding-bottom: 0; }
+    pre {
+      margin: 0; padding: 14px 16px; overflow-x: auto; max-width: 100%;
+      background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px;
+      font-family: var(--mono); font-size: 12.5px; line-height: 1.65; color: #e4e4e7;
+    }
+    code { font-family: var(--mono); font-size: 0.92em; }
+    p code, li code { background: var(--panel-2); border: 1px solid var(--border); border-radius: 5px; padding: 1px 5px; }
+    .table-scroll { overflow-x: auto; max-width: 100%; }
+    table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--faint); font-weight: 500; }
+    td { color: var(--muted); }
+    td:first-child { color: var(--text); white-space: nowrap; }
+    td code { word-break: break-word; }
+    td code { color: #e4e4e7; }
+    footer { padding: 36px 0 56px; border-top: 1px solid var(--border); color: var(--faint); font-size: 12.5px; display: flex; flex-wrap: wrap; gap: 14px; justify-content: space-between; }
+    footer a { color: var(--muted); text-decoration: none; }
+    footer a:hover { color: var(--text); }
+    .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--positive); margin-right: 7px; vertical-align: middle; }
+    @media (max-width: 560px) {
+      .wrap { padding: 0 16px; }
+      .nav .links { display: none; }
+      .hero { padding: 48px 0 32px; }
+      section { padding: 40px 0; }
+      td:first-child { white-space: normal; }
+      th, td { padding: 8px 9px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap nav">
+      <img src="assets/icon.svg" alt="">
+      <strong>DeepCodeBridge</strong>
+      <nav class="links">
+        <a href="#build">Build</a>
+        <a href="#clients">Clients</a>
+        <a href="#features">Features</a>
+        <a href="https://github.com/liamwalker2236/DeepCodeBridge">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <div class="wrap hero">
+      <p class="eyebrow">macOS 15+ · Swift 6 · SwiftUI</p>
+      <h1>One local API in front of DeepAI Code.</h1>
+      <p class="lede">DeepCodeBridge is a native macOS menu-bar app that translates OpenAI Chat Completions, OpenAI Responses, and Anthropic Messages into the upstream DeepAI Code protocol — then points Claude Code, OpenCode, Codex CLI, Aider, and MCP-enabled editor agents at <code>127.0.0.1</code>.</p>
+      <div class="cta">
+        <a class="btn btn-primary" href="https://github.com/liamwalker2236/DeepCodeBridge">View source on GitHub</a>
+        <a class="btn btn-secondary" href="#build">Build it yourself</a>
+      </div>
+      <p class="notice"><strong>Source-only project.</strong> No prebuilt <code>.app</code>, DMG, package, or release archive is distributed. You build the bundle locally from the repository so you can read the networking, credential, and hook code before running it.</p>
+      <figure>
+        <img src="assets/dashboard.png" alt="DeepCodeBridge dashboard showing the running loopback bridge, the detected DeepAI session, and model routing presets" loading="lazy">
+        <figcaption>Bridge status, detected session, routing presets, and payload budget in one window.</figcaption>
+      </figure>
+    </div>
+
+    <section id="features">
+      <div class="wrap">
+        <h2>Highlights</h2>
+        <div class="grid">
+          <div class="card"><h3>One endpoint, three protocols</h3><p>OpenAI Chat Completions, OpenAI Responses, and Anthropic Messages with streaming SSE and tool calls.</p></div>
+          <div class="card"><h3>Automatic client setup</h3><p>Detect, install, configure, and verify Claude Code, OpenCode, Codex CLI, and Aider from one screen.</p></div>
+          <div class="card"><h3>Engine Auto-Bridge</h3><p>Notices an open Unity, Unreal Engine, or Godot project, installs the editor MCP bridge, and prepares a terminal.</p></div>
+          <div class="card"><h3>Intelligence-preserving proxy</h3><p>Native reasoning passes through, older context is summarized near 175 KB instead of truncated, and 429/502/503 failures retry then fail over.</p></div>
+          <div class="card"><h3>Trusted MCP discovery</h3><p>Search the Official MCP Registry, enrich with cached GitHub trust signals, and dry-run <code>tools/list</code> before installing.</p></div>
+          <div class="card"><h3>Command firewall</h3><p>Claude Code <code>PreToolUse</code>/<code>PostToolUse</code> hooks and OpenCode <code>before</code>/<code>after</code> handlers block destructive shell commands and audit completed ones.</p></div>
+          <div class="card"><h3>Embedded Studio</h3><p>A real SwiftTerm PTY beside the payload gauge, model switcher, engine status, and reversible Git checkpoints.</p></div>
+          <div class="card"><h3>Local by design</h3><p>Listener bound only to loopback, no CORS, credentials from your local session or the macOS Keychain, masked everywhere.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="build">
+      <div class="wrap">
+        <h2>Build from source</h2>
+        <ol class="steps">
+          <li>
+            <h3>Install the prerequisites</h3>
+            <p>macOS 15+, Xcode 16+ (Swift 6), Node.js 18+ with npm, and Git. Select Xcode if <code>swift --version</code> reports an older toolchain.</p>
+<pre><code>sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+xcode-select -p
+swift --version
+node --version</code></pre>
+          </li>
+          <li>
+            <h3>Clone, build, and test</h3>
+            <p>A clean build has no warnings and the suite finishes with 60 passing tests.</p>
+<pre><code>git clone https://github.com/liamwalker2236/DeepCodeBridge.git
+cd DeepCodeBridge
+swift build
+swift test
+./Scripts/build-app.sh</code></pre>
+          </li>
+          <li>
+            <h3>Install the bundle you just built</h3>
+            <p>The script assembles an ad-hoc signed <code>DeepCodeBridge.app</code>. Copy it into Applications so notifications, the menu-bar item, and Launch at Login work.</p>
+<pre><code>pkill -x DeepCodeBridge 2>/dev/null || true
+ditto DeepCodeBridge.app /Applications/DeepCodeBridge.app
+open /Applications/DeepCodeBridge.app</code></pre>
+          </li>
+          <li>
+            <h3>Connect your account and clients</h3>
+            <p>Open <strong>Settings → DeepAI session</strong> to reuse your DeepAI Code login or paste an API key into the Keychain. Then use the <strong>CLIs</strong> tab to install and configure each agent, and <strong>Verify</strong> to run a real completion through the bridge.</p>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section id="clients">
+      <div class="wrap">
+        <h2>Supported clients</h2>
+        <div class="table-scroll">
+        <table>
+          <thead><tr><th>Client</th><th>Configuration</th><th>Base URL</th></tr></thead>
+          <tbody>
+            <tr><td>Claude Code</td><td><code>~/.claude/settings.json</code></td><td><code>http://127.0.0.1:8787</code></td></tr>
+            <tr><td>OpenCode 2</td><td><code>~/.config/opencode/opencode.jsonc</code> and <code>cli.json</code></td><td><code>http://127.0.0.1:8787/v1</code></td></tr>
+            <tr><td>Codex CLI</td><td><code>~/.codex/config.toml</code></td><td><code>http://127.0.0.1:8787/v1</code></td></tr>
+            <tr><td>Aider</td><td><code>~/.aider.conf.yml</code></td><td><code>http://127.0.0.1:8787/v1</code></td></tr>
+          </tbody>
+        </table>
+        </div>
+        <p style="margin:20px 0 0;font-size:13.5px;color:var(--muted)">CLIs use the literal placeholder key <code>deepcode-bridge</code>; the DeepAI credential stays inside the app and never appears in a client configuration.</p>
+      </div>
+    </section>
+
+    <section>
+      <div class="wrap">
+        <h2>Verify the bridge</h2>
+        <p style="margin:0 0 14px;font-size:13.5px;color:var(--muted)">With the app running and a session accepted, confirm the listener and exercise the full translation path:</p>
+<pre><code>curl -fsS http://127.0.0.1:8787/health
+
+curl -fsS http://127.0.0.1:8787/v1/chat/completions \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer deepcode-bridge" \
+  -d '{"model":"deepseek-v4.1-flash","messages":[{"role":"user","content":"Reply with OK."}],"stream":false}'</code></pre>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap" style="display:flex;flex-wrap:wrap;gap:14px;justify-content:space-between;width:100%">
+      <span><span class="dot"></span>MIT licensed · macOS 15+ · Swift 6</span>
+      <span>
+        <a href="https://github.com/liamwalker2236/DeepCodeBridge">GitHub</a> ·
+        <a href="https://github.com/liamwalker2236/DeepCodeBridge#build-install-and-set-up-from-source">Full setup guide</a> ·
+        <a href="https://github.com/liamwalker2236/DeepCodeBridge#security-notes">Security notes</a>
+      </span>
+    </div>
+  </footer>
+</body>
+</html>

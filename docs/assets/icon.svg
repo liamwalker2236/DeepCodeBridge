@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="tile" x1="8" y1="4" x2="56" y2="62" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1B1B21"/>
+      <stop offset="0.55" stop-color="#111115"/>
+      <stop offset="1" stop-color="#0A0A0C"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="8" y1="8" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4A4A56" stop-opacity="0.75"/>
+      <stop offset="1" stop-color="#22222A" stop-opacity="0.9"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#tile)"/>
+  <rect x="1.25" y="1.25" width="61.5" height="61.5" rx="12.75" fill="none" stroke="url(#edge)" stroke-width="1.5"/>
+  <path d="M21 17.5 H32.5 C42.2 17.5 48 23.4 48 32 C48 40.6 42.2 46.5 32.5 46.5 H21 Z"
+        fill="none" stroke="#F2F2F5" stroke-width="3.6" stroke-linejoin="round"/>
+  <path d="M27 26.5 H38.2 M27 37.5 H35.2 M27 26.5 V37.5"
+        fill="none" stroke="#9A9AA3" stroke-width="1.5" stroke-linecap="round"/>
+  <circle cx="40.4" cy="26.5" r="2.1" fill="#E7E7EC"/>
+  <circle cx="37.4" cy="37.5" r="2.1" fill="#6EE7A8"/>
+  <circle cx="27" cy="32" r="1.5" fill="#8FB8FF"/>
+</svg>
